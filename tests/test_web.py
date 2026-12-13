@@ -999,3 +999,77 @@ def test_settings_choose_the_claude_model(site, monkeypatch):
     monkeypatch.setattr(digest, "claude_models", refuse)
     status, _h, body = site("/api/claude/models", JSON, b'{}')
     assert status == 400 and b"did not accept that key" in body
+
+
+def test_whisper_server_settings_are_checked_then_saved_and_the_key_stays_private(site, monkeypatch):
+    import os
+    import stat
+
+    from limitful import config, whisper_server
+
+    checked = []
+    monkeypatch.setattr(whisper_server, "check_whisper_server",
+                        lambda url, model, key=None: checked.append((url, model, key)))
+    start = json.loads(site("/api/settings")[2])
+    assert (start["whisper_url"], start["whisper_model"], start["has_whisper_key"], start["whisper_key_hint"]) == (
+        "", "whisper-1", False, None)
+
+    # An address is needed, and it is a plain web address.
+    status, _h, body = site("/api/settings", JSON, b'{"transcriber": "external"}')
+    assert status == 400 and b"needs its address" in body and b"Nothing was saved" in body
+    status, _h, body = site("/api/settings", JSON, b'{"transcriber": "external", "whisper_url": "ftp://colossus/v1"}')
+    assert status == 400 and b"http://" in body
+    status, _h, body = site("/api/settings", JSON,
+                            b'{"transcriber": "external", "whisper_url": "http://user:pw@colossus:8000/v1"}')
+    assert status == 400 and checked == [] and config.load() == {}
+
+    status, _h, body = site("/api/settings", JSON, b'{"transcriber": "external", "whisper_url": " http://colossus:8000/v1/ ", '
+                                                   b'"whisper_model": " large-v3 ", "whisper_api_key": " wh-SECRETSECRET4321 "}')
+    assert status == 200 and b"SECRETSECRET" not in body
+    got = json.loads(body)
+    assert (got["transcriber"], got["whisper_url"], got["whisper_model"]) == ("external", "http://colossus:8000/v1", "large-v3")
+    assert (got["has_whisper_key"], got["whisper_key_hint"]) == (True, "ends in 4321")
+    assert checked == [("http://colossus:8000/v1", "large-v3", "wh-SECRETSECRET4321")]
+    assert config.transcriber() == "external" and b"SECRETSECRET" not in site("/api/settings")[2]
+    assert stat.S_IMODE(os.stat(config.config_path()).st_mode) == 0o600
+
+    # Saving again without a key keeps the saved one, and checks the server with it.
+    site("/api/settings", JSON, b'{"transcriber": "external", "whisper_model": ""}')
+    assert checked[-1] == ("http://colossus:8000/v1", "whisper-1", "wh-SECRETSECRET4321")
+    # Going back to this computer keeps the server's details and asks nothing of it.
+    checked.clear()
+    back = json.loads(site("/api/settings", JSON, b'{"transcriber": "local"}')[2])
+    assert (back["transcriber"], back["whisper_url"], back["has_whisper_key"]) == ("local", "http://colossus:8000/v1", True)
+    assert checked == []
+    # Removing the key is explicit; a server that needs one then refuses, and nothing changes.
+    after = json.loads(site("/api/settings", JSON, b'{"transcriber": "external", "whisper_api_key": ""}')[2])
+    assert (after["transcriber"], after["has_whisper_key"]) == ("external", False)
+    assert checked == [("http://colossus:8000/v1", "whisper-1", None)]
+    assert site("/api/settings", JSON, b'{"whisper_api_key": 7}')[0] == 400
+    assert site("/api/settings", JSON, b'{"transcriber": "external", "whisper_url": 7}')[0] == 400
+    assert config.provider() is None  # the summaries choice was never touched
+
+
+def test_whisper_server_settings_say_why_a_server_is_refused(site, monkeypatch):
+    from limitful import config, whisper_server
+
+    def refuse(url, model, key=None):
+        raise whisper_server.WhisperServerError(f"could not reach the Whisper server at {url}")
+
+    monkeypatch.setattr(whisper_server, "check_whisper_server", refuse)
+    status, _h, body = site("/api/settings", JSON, b'{"transcriber": "external", "whisper_url": "http://colossus:8000/v1"}')
+    assert status == 400 and b"could not reach the Whisper server at http://colossus:8000/v1. Nothing was saved." in body
+    assert config.load() == {}
+
+
+def test_whisper_server_settings_are_checked_against_a_real_connection(site):
+    """No stand-in for the check itself: an address with nothing behind it is reported plainly."""
+    import socket
+
+    from limitful import config
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{probe.getsockname()[1]}/v1"
+    status, _h, body = site("/api/settings", JSON, json.dumps({"transcriber": "external", "whisper_url": url}).encode())
+    assert status == 400 and b"could not reach the Whisper server" in body and config.load() == {}

@@ -85,12 +85,25 @@ class WhisperTranscriber:
 
 def make_transcriber(engine: str = "local", model: str = DEFAULT_MODEL, language: str | None = None,
                      device: str = "auto"):
-    """The engine the user chose: local Whisper, or a hosted service with speaker labels."""
+    """The engine the user chose: local Whisper, a hosted service with speaker labels, or a Whisper
+    server of their own. `model`, `language` and `device` are local Whisper's; they are also what
+    stands in for the server when it cannot be reached."""
+    if engine == "external":
+        from . import config, speech_model
+        from .whisper_server import ExternalWhisperTranscriber
+
+        def local():
+            # Only if its model is here already: a fallback must not start a 1.6 GB download.
+            return WhisperTranscriber(model, language, device) if speech_model.ready(model) else None
+
+        return ExternalWhisperTranscriber(
+            config.whisper_url() or "", config.whisper_model(), config.whisper_api_key(),
+            language=language, fallback=local)
     if engine == "deepgram":
         from . import config
         from .hosted import DeepgramTranscriber
 
         return DeepgramTranscriber(config.deepgram_api_key() or "", language=language)
     if engine != "local":
-        raise ValueError(f"unknown transcription engine {engine!r}; use local or deepgram")
+        raise ValueError(f"unknown transcription engine {engine!r}; use local, deepgram or external")
     return WhisperTranscriber(model, language, device)

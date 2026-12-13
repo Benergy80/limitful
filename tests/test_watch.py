@@ -88,3 +88,24 @@ def test_a_hosted_transcription_failure_keeps_the_audio_and_is_reported(pendant,
     assert logs == ["synced, but transcription: add a Deepgram API key in Settings first; will retry"]
     assert len(store.pending_transcription()) == 1  # still waiting, for the next cycle
     store.close()
+
+
+def test_a_whisper_server_that_is_down_keeps_the_audio_and_is_reported(pendant, in_range, tmp_path):
+    import socket
+
+    from limitful.whisper_server import ExternalWhisperTranscriber
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{probe.getsockname()[1]}/v1"
+    pendant.page_indices = [0, 1, 2]
+    store = Store(tmp_path)
+    logs = []
+    # No speech model on this computer to stand in, so the recording waits for the next cycle.
+    asyncio.run(watch_mod.watch(store, interval=0, ack=True, log=logs.append, cycles=1,
+                                get_transcriber=lambda: ExternalWhisperTranscriber(
+                                    url, fallback=lambda: None, log=lambda message: None)))
+    assert len(logs) == 1 and logs[0].startswith("synced, but transcription: could not reach the Whisper server")
+    assert logs[0].endswith("will retry")
+    assert len(store.pending_transcription()) == 1
+    store.close()

@@ -38,6 +38,7 @@ from . import digest as digest_mod
 from . import hosted as hosted_mod
 from . import phone as phone_mod
 from . import upkeep
+from . import whisper_server
 from .podcast import NOT_PODCAST_SQL
 
 _INDEX = Path(__file__).parent / "web" / "index.html"
@@ -1059,6 +1060,11 @@ class Library:
             "has_deepgram_key": bool(config.deepgram_api_key()),
             "deepgram_key_hint": self._hint(config.deepgram_api_key()),
             "deepgram_model": hosted_mod.DEEPGRAM_MODEL,
+            "whisper_url": config.whisper_url() or "",
+            "whisper_model": config.whisper_model(),
+            "whisper_default": config.DEFAULT_WHISPER_MODEL,
+            "has_whisper_key": bool(config.whisper_api_key()),
+            "whisper_key_hint": self._hint(config.whisper_api_key()),
         }
 
     @staticmethod
@@ -1068,13 +1074,46 @@ class Library:
             return None
         return f"ends in {key[-4:]}" if len(key) >= 12 else "saved"
 
+    @staticmethod
+    def _whisper_url(text: str) -> str:
+        """A Whisper server's address as it is kept; empty for none. Raises ValueError for anything
+        but a plain http(s) URL."""
+        url = text.strip().rstrip("/")
+        parts = urlsplit(url)
+        if url and (parts.scheme not in ("http", "https") or not parts.netloc or
+                    parts.username is not None or parts.password is not None or
+                    parts.query or parts.fragment):
+            raise ValueError("The Whisper server address must be an http:// or https:// URL, "
+                             "such as http://colossus:8000/v1, without a password or query parameters")
+        return url
+
     def _save_transcription(self, body: dict) -> None:
         engine = body.get("transcriber", config.load().get("transcriber") or "local")
         key = body.get("deepgram_api_key")
         if key is not None and not isinstance(key, str):
             raise ValueError("the key must be text")
         if engine not in config.TRANSCRIBERS:
-            raise ValueError("choose local transcription or Deepgram")
+            raise ValueError("choose local transcription, Deepgram or a Whisper server")
+        server = {}  # the Whisper server fields in this request, as they will be kept
+        for field in ("whisper_url", "whisper_model", "whisper_api_key"):
+            if field in body:
+                if body[field] is not None and not isinstance(body[field], str):
+                    raise ValueError("the Whisper server's address, model and key must be text")
+                server[field] = (body[field] or "").strip()
+        if "whisper_url" in server:
+            server["whisper_url"] = self._whisper_url(server["whisper_url"])
+        if engine == "external":
+            url = server.get("whisper_url", config.whisper_url() or "")
+            model = server.get("whisper_model", config.whisper_model()) or config.DEFAULT_WHISPER_MODEL
+            if not url:
+                raise ValueError("A Whisper server needs its address. Nothing was saved.")
+            # Check before saving, so a mistyped address or key is caught here and not at the next sync.
+            try:
+                whisper_server.check_whisper_server(
+                    url, model, server.get("whisper_api_key", config.whisper_api_key()) or None)
+            except whisper_server.WhisperServerError as err:
+                raise ValueError(f"{err}. Nothing was saved.") from None
+            server["whisper_url"], server["whisper_model"] = url, model
         candidate = key.strip() if key else (config.deepgram_api_key() if key is None else None)
         if engine == "deepgram":
             if not candidate:
@@ -1084,10 +1123,9 @@ class Library:
                 hosted_mod.check_deepgram(candidate)
             except hosted_mod.HostedError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
-        if key is None:
-            config.update(transcriber=engine)
-        else:
-            config.update(transcriber=engine, deepgram_api_key=key)
+        if key is not None:
+            server["deepgram_api_key"] = key
+        config.update(transcriber=engine, **server)
 
     @staticmethod
     def _ollama_host(text: str) -> str:
@@ -1121,7 +1159,8 @@ class Library:
             raise ValueError(str(err)) from None
 
     def save_settings(self, body: dict) -> dict:
-        if "transcriber" in body or "deepgram_api_key" in body:
+        if any(name in body for name in ("transcriber", "deepgram_api_key", "whisper_url", "whisper_model",
+                                         "whisper_api_key")):
             self._save_transcription(body)
             if "provider" not in body and "api_key" not in body:
                 return self.settings()

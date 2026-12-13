@@ -5,6 +5,17 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-13
+
+- Transcription can go to a Whisper server of your own, such as a GPU machine
+  on your network. Settings, Transcription has a new **Whisper server** choice
+  with its address, model and an optional key; any server that speaks the
+  OpenAI audio API works. Saving checks that the server is reachable, accepts
+  the key and has the model. If the server cannot be reached, the recording is
+  transcribed on this computer when its speech model is already downloaded, and
+  otherwise stays queued for the next sync; audio is never dropped. See
+  [Transcription](docs/guide.md#transcription). Closes #32. ([@EarlCrane])
+
 ## 2026-12-11
 
 - The player has a close button, which stops the audio and puts the player

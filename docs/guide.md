@@ -121,6 +121,56 @@ Settings, Appearance. The layout adapts to a phone-sized window.
 Recordings are Ogg Opus, which Chrome and Firefox play; older versions of
 Safari do not.
 
+## Transcription
+
+Recordings from the pendant are turned into text by one of three engines.
+Choose under Settings, Transcription; conversations imported from Limitless
+keep the transcript they came with.
+
+- **On this computer** (the default): Whisper, running here with
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper). No audio leaves
+  the computer. The speech model (about 1.6 GB) downloads the first time it is
+  used. It cannot tell speakers apart.
+- **Deepgram**: a hosted service that adds Speaker 1, Speaker 2 to each
+  conversation. The audio of every new recording is sent to Deepgram and billed
+  to your Deepgram account. In our measurements its speaker labels were no
+  better than guessing; see [Experiments](experiments.md).
+- **Whisper server**: a Whisper server of your own, such as a GPU machine on
+  your network, so a laptop does not have to do the work. Any server that
+  speaks the OpenAI audio API will do (faster-whisper-server,
+  Speaches, whisper.cpp's server, or OpenAI itself). Enter three things:
+  - **Server address**, ending in `/v1`, for example `http://colossus:8000/v1`.
+    Limitful adds `/audio/transcriptions` to it.
+  - **Model**, `whisper-1` unless the server names its model differently, such
+    as `large-v3`. A server answers to `whisper-1` whatever model it runs.
+  - **Key**, only if the server asks for one. It is kept in
+    `~/.config/limitful/config.json` like the other keys, readable only by you;
+    Settings shows only its last four characters, and it is sent only to that
+    server. An `http://` address is not encrypted, so use one only on a network
+    you trust, such as your own or [Tailscale](https://tailscale.com).
+
+  Each recording is sent as a file and comes back with the time each sentence
+  begins, so playing from a sentence, search and speaker labels work as they do
+  with local Whisper. Like local Whisper it cannot tell speakers apart. When
+  you save, Limitful asks the server which models it has and shows a plain
+  message if it cannot be reached, does not accept the key, or lacks the model;
+  nothing is saved until that passes.
+
+  **If the server is out of reach** (it is switched off, the network is down, it
+  is overloaded or it answers too slowly), the recording is transcribed on this
+  computer with local Whisper, provided its speech model is already downloaded.
+  A fallback never starts a 1.6 GB download. Without that model the recording
+  stays on the list of audio waiting to be transcribed and is tried again at the
+  next sync, with the reason shown. Audio is never dropped. The server is asked
+  again every few minutes, and used as soon as it answers. The log says which
+  engine did the work, and the engine is kept with each recording. A server
+  that refuses the request, with a wrong key or a model it does not have, is
+  not treated as an outage: the error is shown so that the setting can be fixed.
+
+The command line follows the saved choice. `uv run limitful transcribe --engine
+external` (or `LIMITFUL_TRANSCRIBER=external`) uses the Whisper server for one
+run, and `--language en` is passed on to it.
+
 ## Summaries and reminders
 
 Recordings are grouped into conversations (five minutes of silence ends one).
@@ -213,8 +263,8 @@ uv run limitful transcribe
 To get a Voice Memo onto the computer, share it from the phone by AirDrop, or
 drag it out of the Voice Memos app on a Mac. `.m4a`, `.mp3`, `.wav` and most
 other kinds of audio are read. Each recording is kept as Ogg Opus beside the
-pendant's audio and transcribed the same way, by Whisper on this computer or
-by Deepgram if you chose it. Adding the same file twice adds nothing.
+pendant's audio and transcribed the same way, by whichever engine
+you chose under [Transcription](#transcription). Adding the same file twice adds nothing.
 
 A recording is filed at the moment it began. That is read from a date and time
 in the file's name (`20261114 093012.m4a`), then from the date written inside
@@ -603,6 +653,7 @@ that your computer holds the only copy, so back up the data folder.
 | `--timeout` | `scan`, `status`, `sync`, `pair`, `unpair` | Wait longer for the pendant |
 | `--no-export` | `sync` | Download pages without writing audio files |
 | `--model`, `--language` | `transcribe`, `watch`, `retime` | Another Whisper model, or a fixed language such as `en` |
+| `--engine` | `transcribe` | `local`, `deepgram` or `external` (a Whisper server) for this run |
 | `--redo` | `transcribe` | Transcribe the pendant's recordings again |
 | `--reset`, `--unlink-imported` | `speakers` | Start speaker grouping over, or undo `--link-imported` |
 | `--provider`, `--llm-model` | `digest`, `notes`, `watch`, `ask` | Use another summary writer or model for this run |
@@ -618,7 +669,7 @@ that your computer holds the only copy, so back up the data folder.
 | `LIMITFUL_CONFIG` | The settings file (default `~/.config/limitful/config.json`) |
 | `LIMITFUL_CACHE` | Where the voice and search models are kept (default `~/.cache/limitful`) |
 | `LIMITFUL_LLM` | `claude` or `ollama`, overriding the Summaries choice in Settings |
-| `LIMITFUL_TRANSCRIBER` | `local` or `deepgram`, overriding the Transcription choice |
+| `LIMITFUL_TRANSCRIBER` | `local`, `deepgram` or `external`, overriding the Transcription choice |
 | `PORT` | The Lifelog's port (default 4747) |
 | `ANTHROPIC_API_KEY` | Used for Claude when no key is saved in Settings |
 

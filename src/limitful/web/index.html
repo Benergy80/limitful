@@ -3952,7 +3952,7 @@ async function showSettings() {
     catch (err) { tell(err.message, true); }
   });
 
-  // --- transcription: on this computer, or a hosted service that also labels speakers
+  // --- transcription: on this computer, a hosted service that also labels speakers, or a Whisper server of your own
   const heardBy = (value, name, about) => {
     const radio = el("input", { type: "radio", name: "transcriber", value, checked: (now.transcriber || "local") === value });
     return el("label", { className: "choice" }, radio, el("b", { textContent: name }), el("span", { textContent: about }));
@@ -3961,6 +3961,20 @@ async function showSettings() {
     placeholder: now.has_deepgram_key ? `A key is saved (${now.deepgram_key_hint}). Type a new one to replace it.` : "Deepgram API key" });
   const dgBox = el("div", { className: "key" }, el("label", { htmlFor: "dgkey", textContent: "Deepgram API key" }), dgKey,
     el("small", { textContent: "Kept on this computer in ~/.config/limitful/config.json and sent only to Deepgram. Nothing is sent until you save this choice." }));
+  const wsUrl = el("input", { type: "url", id: "wsurl", value: now.whisper_url, placeholder: "http://colossus:8000/v1",
+    autocomplete: "url", spellcheck: false });
+  const wsModel = el("input", { type: "text", id: "wsmodel", value: now.whisper_model, placeholder: now.whisper_default,
+    autocomplete: "off", spellcheck: false });
+  const wsKey = el("input", { type: "password", id: "wskey", autocomplete: "off", spellcheck: false,
+    placeholder: now.has_whisper_key ? `A key is saved (${now.whisper_key_hint}). Type a new one to replace it.` : "Only if the server asks for one" });
+  const wsBox = el("div", { className: "key" },
+    el("label", { htmlFor: "wsurl", textContent: "Server address" }), wsUrl,
+    el("small", { textContent: "Where the server is, ending in /v1, for example http://colossus:8000/v1. Limitful adds /audio/transcriptions to it." }),
+    el("label", { htmlFor: "wsmodel", textContent: "Model" }), wsModel,
+    el("small", { textContent: `Leave it as ${now.whisper_default} unless your server names its model differently, such as large-v3.` }),
+    el("label", { htmlFor: "wskey", textContent: "Key (optional)" }), wsKey,
+    el("small", { textContent: "Kept on this computer in ~/.config/limitful/config.json and sent only to this server. An http:// address is not encrypted, so use one only on a network you trust, such as your own or Tailscale." }));
+  const wsForget = el("button", { className: "pill", textContent: "Remove saved Whisper server key", hidden: !now.has_whisper_key });
   const heardNote = el("p", { className: "note", role: "status", id: "heardNote" });
   const heardSave = el("button", { className: "pill main", textContent: "Save" });
   const dgForget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_deepgram_key });
@@ -3969,23 +3983,36 @@ async function showSettings() {
     el("legend", { className: "unseen", textContent: "What turns audio into text" }),
     heardBy("local", "On this computer", "Whisper, running here. No audio leaves this computer. It cannot tell speakers apart."),
     heardBy("deepgram", "Deepgram", `Adds Speaker 1, Speaker 2 to each conversation, using ${now.deepgram_model}. The audio of every new recording is sent to Deepgram, a company in the United States, and usage is billed to your Deepgram account. Measured on five conversations, its speaker labels were no better than guessing.`),
-    dgBox);
-  const showDgKey = () => { dgBox.hidden = heardPicked() !== "deepgram"; };
-  heard.addEventListener("change", showDgKey);
+    dgBox,
+    heardBy("external", "Whisper server", "Sends the audio of every new recording to a Whisper server you run, such as a GPU machine on your own network, and gets the text back. It cannot tell speakers apart. If the server cannot be reached, this computer's own Whisper does the recording when its speech model is already downloaded; otherwise the recording waits and is tried again at the next sync. Nothing is lost."),
+    wsBox);
+  const showHeardSettings = () => {
+    dgBox.hidden = heardPicked() !== "deepgram";
+    wsBox.hidden = heardPicked() !== "external";
+  };
+  heard.addEventListener("change", showHeardSettings);
   const heardSend = async (body, done) => {
     heardSave.disabled = true;
     heardNote.classList.remove("failed");
-    heardNote.textContent = body.transcriber === "deepgram" ? "Checking with Deepgram…" : "Saving…";
+    heardNote.textContent = body.transcriber === "deepgram" ? "Checking with Deepgram…"
+      : body.transcriber === "external" ? "Checking the Whisper server…" : "Saving…";
     try { await post("/api/settings", body); await showSettings(); $("heardNote").textContent = done; }
     catch (err) { heardNote.textContent = `Could not save. ${sentence(err.message)}`; heardNote.classList.add("failed"); heardSave.disabled = false; }
   };
   heardSave.addEventListener("click", () => {
     const body = { transcriber: heardPicked() };
     if (dgKey.value.trim()) body.deepgram_api_key = dgKey.value.trim();
+    if (body.transcriber === "external") {
+      body.whisper_url = wsUrl.value;
+      body.whisper_model = wsModel.value;
+      if (wsKey.value.trim()) body.whisper_api_key = wsKey.value.trim();
+    }
     heardSend(body, "Settings saved.");
   });
   // Removing the key also goes back to this computer: Deepgram cannot be used without one.
   dgForget.addEventListener("click", () => heardSend({ transcriber: "local", deepgram_api_key: "" }, "Key removed."));
+  // The key is optional for a Whisper server, so removing it keeps the choice; the server is asked again without it.
+  wsForget.addEventListener("click", () => heardSend({ transcriber: now.transcriber || "local", whisper_api_key: "" }, "Key removed."));
 
   // --- the pendant: what it reports, its light, and syncing on demand
   const about = el("p", { className: "note", role: "status" });
@@ -4290,7 +4317,7 @@ async function showSettings() {
     el("h2", {}, ...withIcon("wave", "Transcription", 22)),
     el("p", { textContent: "What turns new recordings from the pendant into text. Conversations imported from Limitless keep the transcript they came with." }),
     heard,
-    el("div", { className: "row" }, heardSave, dgForget),
+    el("div", { className: "row" }, heardSave, dgForget, wsForget),
     heardNote),
     summaries: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("summary", "Summaries", 22)),
@@ -4329,7 +4356,7 @@ async function showSettings() {
   };
   const menu = [
     ["pendant", "pendant", "Pendant", () => pausedSince ? "Paused" : pendantNow.usb && !pendantNow.usb.error ? "Plugged in" : pendantNow.checked && !pendantNow.error ? `${pendantNow.battery}% battery` : "Sync, light, pairing"],
-    ["transcription", "wave", "Transcription", () => now.transcriber === "deepgram" ? "Deepgram" : "On this computer"],
+    ["transcription", "wave", "Transcription", () => now.transcriber === "deepgram" ? "Deepgram" : now.transcriber === "external" ? "Whisper server" : "On this computer"],
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
     ["voice", "chats", "Voices", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
@@ -4359,7 +4386,7 @@ async function showSettings() {
     (() => { const b = el("button", { className: "pill", textContent: "Set up again" }); b.title = "Run the setup guide: connect a pendant, import history, choose summaries"; b.addEventListener("click", () => showWelcome()); return el("p", { className: "small" }, b); })())));
   open(panes[settingsPane] ? settingsPane : "pendant");
   showProviderSettings();
-  showDgKey();
+  showHeardSettings();
   watchJob();
 }
 $("settings").addEventListener("click", () => { if (!configuring) showSettings(); });

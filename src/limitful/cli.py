@@ -791,6 +791,9 @@ async def _cmd_transcribe(args) -> int:
         engine = args.engine or config.transcriber()
         if engine == "local":
             print(f"Loading {args.model} (downloads on first use)...", file=sys.stderr)
+        elif engine == "external":
+            print("Sending audio to your Whisper server, a recording at a time "
+                  "(local Whisper stands in if it cannot be reached)...", file=sys.stderr)
         else:
             print(f"Sending audio to {engine.capitalize()}, a conversation at a time...", file=sys.stderr)
         try:
@@ -799,7 +802,7 @@ async def _cmd_transcribe(args) -> int:
             raise PendantError(str(err)) from None
 
         def progress(done: int, total: int) -> None:
-            what = "files" if engine == "local" else "conversations"
+            what = "conversations" if engine == "deepgram" else "files"
             print(f"\r  {done}/{total} {what}", end="", file=sys.stderr, flush=True)
 
         started = time.monotonic()
@@ -838,6 +841,8 @@ async def _cmd_watch(args) -> int:
             engine = config.transcriber()
             if engine == "local":
                 print(f"Loading {args.model} (downloads on first use)...", flush=True)
+            elif engine == "external":
+                print("Transcribing on your Whisper server, with local Whisper if it cannot be reached.", flush=True)
             cached.append(make_transcriber(engine, args.model, args.language, args.device))
         return cached[0]
 
@@ -1004,7 +1009,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--until", metavar="YYYY-MM-DD", help="copies mode: only recordings through this day")
     p.set_defaults(func=_cmd_export)
 
-    p = sub.add_parser("transcribe", help="turn downloaded audio into text (locally, unless Deepgram is chosen)")
+    p = sub.add_parser("transcribe", help="turn downloaded audio into text (locally, unless Deepgram or a Whisper server is chosen)")
     data_args(p)
     p.add_argument("--model", default=DEFAULT_MODEL, help=f"Whisper model (default: {DEFAULT_MODEL})")
     p.add_argument("--language", help="language code such as en (default: detect per file)")
@@ -1013,7 +1018,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--redo", action="store_true",
                    help="transcribe pendant recordings again, replacing their transcripts")
     p.add_argument("--engine", choices=list(config.TRANSCRIBERS),
-                   help="local Whisper, or Deepgram for speaker labels (default: the choice saved in Settings)")
+                   help="local Whisper, Deepgram for speaker labels, or your own Whisper server "
+                        "(default: the choice saved in Settings)")
     p.add_argument("--speakers", action="store_true",
                    help="experimental: guess speakers by voice (unreliable on real recordings)")
     p.set_defaults(func=_cmd_transcribe)

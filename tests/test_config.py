@@ -33,3 +33,24 @@ def test_a_damaged_settings_file_is_treated_as_empty():
     assert config.load() == {}
     config.config_path().write_text(json.dumps(["a list"]))
     assert config.load() == {}
+
+
+def test_whisper_server_settings_round_trip_and_the_key_stays_private():
+    import os
+    import stat
+
+    assert config.TRANSCRIBERS == ("local", "deepgram", "external")
+    assert config.whisper_url() is None and config.whisper_api_key() is None
+    assert config.whisper_model() == config.DEFAULT_WHISPER_MODEL == "whisper-1"
+    config.update(transcriber="external", whisper_url=" http://colossus:8000/v1/ ", whisper_model=" large-v3 ",
+                  whisper_api_key="  sk-whisper-1234  ")
+    assert (config.transcriber(), config.whisper_url(), config.whisper_model(), config.whisper_api_key()) == (
+        "external", "http://colossus:8000/v1", "large-v3", "sk-whisper-1234")
+    assert stat.S_IMODE(os.stat(config.config_path()).st_mode) == 0o600  # as with every other key
+    config.update(transcriber="local")  # going back keeps the server's details for next time
+    assert (config.whisper_url(), config.whisper_api_key()) == ("http://colossus:8000/v1", "sk-whisper-1234")
+    config.update(whisper_api_key="   ", whisper_model="", whisper_url=None)  # empty clears
+    assert (config.whisper_url(), config.whisper_api_key(), config.whisper_model()) == (None, None, "whisper-1")
+    assert not any(name.startswith("whisper") for name in config.load())
+    with pytest.raises(ValueError):
+        config.update(transcriber="whisper")

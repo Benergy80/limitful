@@ -535,6 +535,8 @@ class Store:
             extra = {}
             if getattr(transcriber, "takes_hints", False):
                 extra["hints"] = self.hints_between(start_ms, start_ms + duration_ms) or None
+            if getattr(transcriber, "takes_length", False):  # a server is given time in proportion
+                extra["duration_ms"] = duration_ms
             if duration_ms >= MIN_TRANSCRIBE_MS and follows:
                 utterances = transcriber.transcribe(
                     self.data_dir / path,
