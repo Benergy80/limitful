@@ -13,7 +13,7 @@ from pathlib import Path
 
 from bleak.exc import BleakError
 
-from . import __version__, config
+from . import __version__, config, relay
 from .client import Pendant, PendantError, pair, scan
 from .protocol import PAGE_SECONDS
 from .store import Store
@@ -867,6 +867,48 @@ async def _cmd_watch(args) -> int:
     return 0
 
 
+async def _cmd_relay(args) -> int:
+    from . import autostart
+
+    if args.action == "configure":
+        if not args.address and not args.passcode:
+            raise PendantError("give --address and/or --passcode")
+        saved = relay.configure(args.address, args.passcode)
+        print("The relay will sync the pendant and hand pages to "
+              f"{saved.get('address', '(not set)')}.")
+        print("Start it with `limitful relay run`, or install it at login with "
+              "`limitful relay on`.")
+        return 0
+    if args.action in ("on", "off", "status"):
+        try:
+            if args.action == "on":
+                saved = relay.saved()
+                if not saved.get("address"):
+                    raise PendantError("run `limitful relay configure --address ... --passcode ...` first")
+                autostart.relay_enable(saved["address"])
+                print("The relay starts at login and hands pages to "
+                      f"{saved['address']}. Its log is in ~/.local/share/limitful/relay/.")
+            elif args.action == "off":
+                autostart.relay_disable()
+                print("The relay no longer starts at login.")
+            else:
+                state = autostart.relay_status()
+                print("Starts at login: " + ("yes" if state["enabled"] else "no")
+                      + (", and it is running now." if state["running"] else "."))
+        except autostart.AutostartError as err:
+            raise PendantError(str(err)) from None
+        return 0
+    # run
+    saved = relay.saved()
+    if not saved.get("address") or not saved.get("passcode"):
+        raise PendantError("run `limitful relay configure --address ... --passcode ...` first")
+    print(f"Relay: syncing the pendant, handing pages to {saved['address']}. "
+          "Ctrl-C to stop. Pages wait in ~/.local/share/limitful/relay/ until the Lifelog has them.")
+    await relay.run_relay(saved["address"], saved["passcode"], relay.relay_dir(),
+                          pass_every_s=args.every)
+    return 0
+
+
 async def _cmd_autostart(args) -> int:
     import socket
 
@@ -1145,6 +1187,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 4747),
                    help="port the Lifelog listens on (default: $PORT or 4747)")
     p.set_defaults(func=_cmd_autostart)
+
+    p = sub.add_parser("relay", help="sync the pendant by Bluetooth here and hand the pages to a Lifelog elsewhere")
+    p.add_argument("action", choices=["configure", "run", "on", "off", "status"])
+    p.add_argument("--address", help="the Lifelog's address, such as m4server.tail7d9695.ts.net:4747 (configure)")
+    p.add_argument("--passcode", help="the Lifelog's phone-access passcode (configure; saved in the settings file)")
+    p.add_argument("--every", type=float, default=relay.PASS_EVERY_S,
+                   help=f"seconds between passes while running (default: {relay.PASS_EVERY_S:.0f})")
+    p.set_defaults(func=_cmd_relay)
 
     args = parser.parse_args(argv)
     try:

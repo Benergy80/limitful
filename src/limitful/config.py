@@ -180,3 +180,32 @@ def google_calendar() -> dict:
     refresh_token and account. All of it is kept like a key."""
     saved = load().get("google_calendar")
     return {k: v for k, v in saved.items() if isinstance(v, str) and v} if isinstance(saved, dict) else {}
+
+
+def relay() -> dict:
+    """The relay's settings: the Lifelog's address and its passcode. The passcode is kept
+    here, in this file, like every other secret; nothing else ever reads it."""
+    saved = load().get("relay")
+    return saved if isinstance(saved, dict) else {}
+
+
+def set_relay(address: str | None = None, passcode: str | None = None) -> dict:
+    """Save the relay settings. `None` leaves a setting as it is; empty clears it."""
+    with _updating:
+        settings = load()
+        relay_settings = settings.get("relay") if isinstance(settings.get("relay"), dict) else {}
+        if address is not None:
+            address = address.strip()
+            if address:
+                relay_settings["address"] = address
+            else:
+                relay_settings.pop("address", None)
+        if passcode is not None:
+            passcode = passcode.strip()
+            if passcode:
+                relay_settings["passcode"] = passcode
+            else:
+                relay_settings.pop("passcode", None)
+        settings["relay"] = relay_settings
+        save(settings)
+        return relay_settings
