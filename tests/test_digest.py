@@ -437,3 +437,27 @@ def test_listing_the_claude_models_that_can_do_the_job(monkeypatch):
     assert [m["id"] for m in digest.claude_models()] == [f"claude-{n}" for n in range(digest.MAX_CLAUDE_MODELS)]
     with pytest.raises(digest.DigestError, match="no model named claude-nope"):
         digest.check_claude("sk-ant-test-000000", "claude-nope")
+
+
+def test_a_rejected_saved_key_is_not_blamed_on_the_login():
+    import types
+
+    class Refused(Exception):
+        pass
+
+    class Other(Exception):
+        pass
+
+    def refuse(**_):
+        raise Refused()
+
+    stand_in = types.SimpleNamespace(
+        AuthenticationError=Refused, RateLimitError=Other, APIStatusError=Other,
+        APIConnectionError=Other, AnthropicError=Other)
+    for key, words in ((True, "did not accept the saved API key"), (False, "not signed in to Anthropic")):
+        summarizer = digest.ClaudeSummarizer(api_key="sk-ant-made-up")
+        summarizer._saved_key = key
+        summarizer._anthropic = stand_in
+        summarizer._client = types.SimpleNamespace(beta=types.SimpleNamespace(messages=types.SimpleNamespace(create=refuse)))
+        with pytest.raises(digest.DigestError, match=words):
+            summarizer.summarize("Sam: hello")
