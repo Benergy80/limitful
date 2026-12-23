@@ -234,10 +234,8 @@ const launchLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h
 const newsFirst = `<div><p class="intro">New in Limitful</p><h1>Four changes from @EarlCrane</h1>
   <small>The conversations in this video are made up.</small></div>`;
 // The cut about the phone. A phone is drawn beside the words, and the real page runs inside it at a phone's width.
-const phoneFirst = `<div><p class="intro">New in Limitful</p><h1>Your Lifelog, in your pocket.</h1>
+const phoneFirst = `<div><p class="intro">New in Limitful</p><h1>Your conversations, on your phone.</h1>
   <small>The conversations in this video are made up.</small></div>`;
-const alsoCard = `<div><p class="intro">Also new</p>
-  <h1 style="font-size:46px;line-height:1.5">Ask knows your reminders.<br>Choose your Claude model.<br>Assistants can act for you, over MCP.</h1></div>`;
 const phoneLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
   <p>Free and open source.</p><p class="where">github.com/andreibondarev/limitful</p>
   <small>The conversations in this video are made up. The phone app is experimental and you build it yourself. Not affiliated with Limitless or Meta.</small></div>`;
@@ -452,28 +450,19 @@ await card(newsLast, "closing");
 await sleep(4200);
 } else if (PHONE) {
 scene("what it is about");
-await sleep(3000);
-
-scene("the new layout");
-await card(null);
-await caption("A new layout: every place is one click away");
-await sleep(1500);
-await click("document.getElementById('remind')", 900);
-await click("document.getElementById('ask')", 900);
+await run("location.hash = 'settings/phone'; true");
+await sleep(2600);
 
 scene("phone access");
-await caption(null);
-await run("location.hash = 'settings/phone'; true");
+await card(null);
 const access = "[...document.querySelectorAll('label.switch')].find((l) => l.offsetParent && l.textContent.includes('Let other devices'))";
 await until(access);
 await sleep(500);
-await caption("Switch on phone access, and point your phone's camera at the code");
+await caption("To open your Lifelog on your phone, point the camera at this code");
 await click(`${access}.querySelector('input')`);
 await until("document.querySelector('.reach .qr')");
 await run("window.scrollBy({ top: 150, behavior: 'smooth' }); true");
-await sleep(2600);
-await caption("With Tailscale, the same code works at home and anywhere else");
-await sleep(3000);
+await sleep(2400);
 
 scene("the Lifelog on a phone");
 await caption(null);
@@ -481,8 +470,8 @@ await run(phoneStage);
 const inPhone = (expression) => `(() => { const d = __phone.doc(); return ${expression}; })()`;
 await run(`__phone.strip(false, "Pendant synced just now", ""); __phone.open("/#${dayKey}"); __promo.hideCursor(); true`);
 await until(inPhone("d && d.querySelector('.recap .headline')"));
-await run(`__phone.say("The whole Lifelog, at phone size.", "Read, search and ask from the sofa, the train, or anywhere <em>Tailscale</em> reaches."); true`);
-await sleep(2800);
+await run(`__phone.say("Every conversation, in your hand.", "Read back your day, search it, or ask it a question, without going to your computer."); true`);
+await sleep(2400);
 const phoneTalk = "[...d.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
 const bringUp = inPhone(`d.defaultView.scrollBy({ top: ${phoneTalk}.getBoundingClientRect().top - 12, behavior: "smooth" }), true`);
 await run(bringUp);
@@ -494,37 +483,31 @@ await run(bringUp);
 await sleep(1500);
 await run(inPhone("[...d.querySelectorAll('details.card[open] .viewbar button')].find((b) => b.textContent === 'Transcript')?.click(), true"));
 await until(inPhone("d.querySelector('details.card[open] .say[role=button]')"));
-await run(`__phone.say("Listen back, wherever you are.", "Tap any line to hear it. The player rides along, and the lock screen gets its controls."); true`);
+await run(`__phone.say("Hear it again.", "Tap any line to play the moment it was said."); true`);
 await sleep(700);
 await run(inPhone("d.querySelector('details.card[open] .say[role=button]').click(), true"));
 await until(inPhone("!d.getElementById('player').hidden"));
-await sleep(3600);
+await sleep(3000);
 
 scene("the phone app");
 await run(inPhone("d.defaultView.audio.pause(), true"));
-await run(`__phone.say("And an app that syncs the pendant itself.", "It copies recordings off the pendant over Bluetooth wherever you are, even with the phone locked, and hands them to your computer. <em>Experimental.</em>"); true`);
+await run(`__phone.say("Out all day? Your phone keeps up.", "A new app collects recordings from the pendant as you go, and passes them to your computer. <em>Early days: experimental.</em>"); true`);
 await run(`__phone.strip(true, "Looking for the pendant", ""); true`);
 await sleep(1500);
 for (const percent of [12, 31, 48, 67, 84, 96]) {
   await run(`__phone.strip(true, "Copying from the pendant: ${percent}%", "${Math.round((100 - percent) * 0.4) + 1} min of audio on its way to the computer"); true`);
-  await sleep(520);
+  await sleep(420);
 }
 await run(`__phone.strip(false, "Pendant synced just now", ""); true`);
-await sleep(1700);
+await sleep(1200);
 
 scene("the pendant sheet");
-await run(`__phone.say("Battery and space, from your pocket.", "And a notification if syncing ever stops."); __phone.sheet(true); true`);
-await sleep(4000);
-
-scene("also new");
-await run(`__phone.say("", ""); true`);
-await sleep(350);
-await card(alsoCard, "closing");
-await sleep(4200);
+await run(`__phone.say("Never find it full or flat.", "See the battery and the room left, and get a nudge if syncing ever stops."); __phone.sheet(true); true`);
+await sleep(3400);
 
 scene("closing card");
 await card(phoneLast, "closing");
-await sleep(4200);
+await sleep(3800);
 } else if (!SHORT) {
 scene("hook");
 await opening();

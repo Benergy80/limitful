@@ -15,7 +15,7 @@ that carries on after the pendant drops off, clearing suggested reminders, and O
 and Ask. Make it again with `node assets/promo/make_promo.mjs --news`; for another round of
 changes, rewrite its cards and scenes.
 
-`limitful-phone.mp4` is a 40-second cut about the phone: the new layout, switching on phone
+`limitful-phone.mp4` is a half-minute cut about the phone: switching on phone
 access and its code, the Lifelog at a phone's width with the player,
 and the experimental phone app syncing the pendant. Make it again with
 `node assets/promo/make_promo.mjs --phone`. The phone is drawn; the page inside it is the real

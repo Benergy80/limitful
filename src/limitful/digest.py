@@ -305,6 +305,7 @@ class ClaudeSummarizer:
         # With no key given, the SDK looks in the environment and for an `ant` login.
         self._client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
         self._model = model
+        self._saved_key = bool(api_key)
         self.name = f"claude:{model}"
 
     def summarize(self, transcript: str) -> dict:
@@ -330,6 +331,11 @@ class ClaudeSummarizer:
                 fallbacks="default",
             )
         except anthropic.AuthenticationError:
+            if self._saved_key:  # a login would not help: the saved key is what gets used
+                raise DigestError(
+                    "Anthropic did not accept the saved API key. In Settings, Summaries, "
+                    "type a new key, or remove the saved one to use `ant auth login`."
+                ) from None
             raise DigestError(
                 "not signed in to Anthropic. Set ANTHROPIC_API_KEY or run `ant auth login`."
             ) from None

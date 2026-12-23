@@ -5,6 +5,11 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-14
+
+- When Anthropic turns down the API key saved in Settings, summaries say so
+  and what to do, instead of asking you to sign in. ([@andreibondarev])
+
 ## 2026-12-11
 
 - The player has a close button, which stops the audio and puts the player
