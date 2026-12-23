@@ -34,6 +34,17 @@ def default_device() -> str:
     return "auto"
 
 
+def _cached(model: str) -> bool:
+    """True if the model's files are already on this computer."""
+    try:
+        from faster_whisper import utils
+
+        utils.download_model(model, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
 @dataclass(frozen=True)
 class Utterance:
     start_ms: int  # offset from the start of the audio file
@@ -59,13 +70,24 @@ class WhisperTranscriber:
         self._language = language
         if device == "auto":
             device = os.environ.get("LIMITFUL_DEVICE") or default_device()
+        def load(on: str):
+            # A model already on this computer loads without asking Hugging Face about it.
+            # That check ran before every round of transcribing, and with the network
+            # half up it could wait for ever, which stopped syncing until a restart.
+            try:
+                return WhisperModel(model, device=on, compute_type="auto", local_files_only=True)
+            except Exception:
+                if _cached(model):
+                    raise  # it is here, so the trouble is the device or the files, not a download
+                return WhisperModel(model, device=on, compute_type="auto")
+
         try:
-            self._model = WhisperModel(model, device=device, compute_type="auto")
+            self._model = load(device)
         except (RuntimeError, ValueError):
             if device != "mps":
                 raise
             device = "cpu"  # the Apple GPU backend is experimental: never let it stop transcription
-            self._model = WhisperModel(model, device=device, compute_type="auto")
+            self._model = load(device)
         self.device = device
 
     reports_progress = True  # `transcribe` can say how far into the audio it has got
